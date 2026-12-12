@@ -6,20 +6,36 @@ import (
 	"net/http"
 )
 
-var taskList = []Task{
-	{Id: 1, Title: "First Task", Description: "Do something", Status: false},
-	{Id: 2, Title: "Second Task", Description: "Do something else", Status: true},
-}
-
-
-func GetTask (w http.ResponseWriter, r *http.Request) {
+func (h *TaskHandler) GetTask (w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	encoder := json.NewEncoder(w)
 
-	err := encoder.Encode(taskList)
+	rows, err1 := h.db.Query("SELECT * FROM tasks")
+	if err1 != nil {
+		slog.Error("Internal server error", "The error is ", err1)
+		http.Error(w, "", http.StatusInternalServerError)
+		return
+	}
+
+	defer rows.Close()
+
+	tasks := []Task{}
+	for rows.Next() {
+		var task Task
+		if err := rows.Scan(&task.Id, &task.Title, &task.Description, &task.Status); err != nil {
+			return
+		}
+		tasks = append(tasks, task)
+	}
+
+	if rows.Err() != nil {
+		return
+	}
+
+	err := encoder.Encode(tasks)
 	if err != nil {
 		slog.Error("Error fetching the taskList", "The error is : ", err)
-		http.Error(w, "Resource not found", 404)
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
 }
