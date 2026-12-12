@@ -1,42 +1,39 @@
 package tasks
 
 import (
-	"net/http"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"net/http"
 	"strconv"
 )
 
-func GetTaskById(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	encoder := json.NewEncoder(w)
-
-	idStr := r.PathValue("id")
-	id, err1 := strconv.Atoi(idStr)
-	if err1 != nil {
-	    slog.Error("Unable to fetch requested ID", "The error is", err1)
-		http.Error(w, "Invalid Id", 400)
-	    return
-	}
-
-	var targetTask Task
-	flag := false
-
-	for i := 0; i < len(taskList); i+=1 {
-		if taskList[i].Id == id {
-			targetTask = taskList[i]
-			flag = true
-			break
-		}
-	}
-	if flag == false {
-		http.Error(w, "Resource not found", 404)
+func (h *TaskHandler) GetTaskById(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		slog.Error("Unable to fetch requested ID", "error", err)
+		http.Error(w, "Invalid Id", http.StatusBadRequest)
 		return
 	}
 
-	err2 := encoder.Encode(targetTask)
-	if err2 != nil {
-		slog.Error("Unable to fetch the task", "The error is", err2)
-		http.Error(w, "Internal server error", 500)
+	var targetTask Task
+	err = h.db.QueryRow(
+		"SELECT id, title, description, status FROM tasks WHERE id = ?",
+		id,
+	).Scan(&targetTask.Id, &targetTask.Title, &targetTask.Description, &targetTask.Status)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Resource not found", http.StatusNotFound)
+			return
+		}
+		slog.Error("Unable to fetch the task", "error", err)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(targetTask); err != nil {
+		slog.Error("Unable to encode the task", "error", err)
 	}
 }
